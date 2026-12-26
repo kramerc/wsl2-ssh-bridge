@@ -169,6 +169,8 @@ func handleGPG(path string) {
 		log.Fatal(err)
 	}
 
+	defer file.Close()
+
 	reader := bufio.NewReader(file)
 	tmp, _, err := reader.ReadLine()
 	port, err = strconv.Atoi(string(tmp))
@@ -195,6 +197,8 @@ func handleGPG(path string) {
 		return
 	}
 
+	defer gpgConn.Close()
+
 	_, err = gpgConn.Write(nonce[:])
 	if err != nil {
 		if *verbose {
@@ -203,22 +207,21 @@ func handleGPG(path string) {
 		return
 	}
 
+	relayGPG(gpgConn, os.Stdin, os.Stdout)
+}
+
+func relayGPG(conn net.Conn, in io.Reader, out io.Writer) {
 	go func() {
-		_, err := io.Copy(gpgConn, os.Stdin)
-		if err != nil {
-			if *verbose {
-				log.Printf("Could not copy gpg data from assuan socket to socket: %v\n", err)
-			}
-			return
+		// The agent can keep its connection open after the WSL client
+		// disconnects. Close it on stdin EOF to unblock the response copy.
+		defer conn.Close()
+		if _, err := io.Copy(conn, in); err != nil && *verbose {
+			log.Printf("Could not send data to GPG agent: %v", err)
 		}
 	}()
 
-	_, err = io.Copy(os.Stdout, gpgConn)
-	if err != nil {
-		if *verbose {
-			log.Printf("Could not copy gpg data from socket to assuan socket: %v\n", err)
-		}
-		return
+	if _, err := io.Copy(out, conn); err != nil && !errors.Is(err, net.ErrClosed) && *verbose {
+		log.Printf("Could not read from GPG agent: %v", err)
 	}
 }
 
