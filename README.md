@@ -1,5 +1,11 @@
 # wsl2-ssh-bridge
 
+This fork of [KerickHowlett/wsl2-ssh-bridge](https://github.com/KerickHowlett/wsl2-ssh-bridge)
+fixes a GPG process leak. Earlier builds could leave a Windows process running
+after each WSL client disconnected. The bridge now closes the agent connection
+when the client exits. GPT-6.3 Astra implemented and tested
+[the fix](https://github.com/kramerc/wsl2-ssh-bridge/commit/3622f5df8ceea42ff205b65cb7096396c2300a85).
+
 ## Motivation
 
 I use a Yubikey to store a GPG key pair and I like to use this key pair as my
@@ -21,21 +27,26 @@ sudo apt install --yes socat iproute2
 
 ### Installation
 
-1. Download latest version from
-[release page](https://github.com/KerickHowlett/wsl2-ssh-bridge/releases/latest)
-and copy `wsl2-ssh-bridge.exe` to your windows home directory (or other location
-within the windows file system). Then simlink to your `$HOME/.ssh` directory for
-easy access
+1. Install the Windows x64 executable from the
+[release page](https://github.com/kramerc/wsl2-ssh-bridge/releases/latest).
+Run these commands in WSL to verify the download before installing it.
 
     ```bash
-    windows_destination="/mnt/c/Users/Public/Downloads/wsl2-ssh-bridge.exe"
-    linux_destination="$HOME/.ssh/wsl2-ssh-bridge.exe"
-    wget -O "$windows_destination" "https://github.com/KerickHowlett/wsl2-ssh-bridge/releases/latest/download/wsl2-ssh-bridge.exe"
-    # Set the executable bit.
-    chmod +x "$windows_destination"
-    # Symlink to linux for ease of use later
-    ln -s $windows_destination $linux_destination
+    (
+      set -e
+      tmp=$(mktemp -d)
+      trap 'rm -rf "$tmp"' EXIT
+      cd "$tmp"
+      url=https://github.com/kramerc/wsl2-ssh-bridge/releases/download/1.0.1
+      wget "$url/wsl2-ssh-bridge.exe" "$url/SHA256SUMS"
+      sha256sum -c SHA256SUMS
+      mkdir -p -m 700 "$HOME/.ssh"
+      install -m 755 wsl2-ssh-bridge.exe "$HOME/.ssh/wsl2-ssh-bridge.exe"
+    )
     ```
+
+    If upgrading, close active sessions first. Old bridge processes can
+    persist until you end them or restart Windows.
 
 2. Add one of the following to your shell configuration (for e.g. `.bashrc`,
 `.zshrc` or `config.fish`). For advanced configurations consult the
@@ -64,7 +75,7 @@ fi
 ```bash
 export GPG_AGENT_SOCK="$HOME/.gnupg/S.gpg-agent"
 if ! ss -a | grep -q "$GPG_AGENT_SOCK"; then
-  rm -rf "$GPG_AGENT_SOCK"
+  rm -f "$GPG_AGENT_SOCK"
   wsl2_ssh_bridge_bin="$HOME/.ssh/wsl2-ssh-bridge.exe"
   if test -x "$wsl2_ssh_bridge_bin"; then
     (setsid nohup socat UNIX-LISTEN:"$GPG_AGENT_SOCK,fork" EXEC:"$wsl2_ssh_bridge_bin --gpg S.gpg-agent" >/dev/null 2>&1 &)
@@ -98,7 +109,7 @@ end
 ```fish
 set -x GPG_AGENT_SOCK "$HOME/.gnupg/S.gpg-agent"
 if not ss -a | grep -q "$GPG_AGENT_SOCK";
-  rm -rf "$GPG_AGENT_SOCK"
+  rm -f "$GPG_AGENT_SOCK"
   set wsl2_ssh_bridge_bin "$HOME/.ssh/wsl2-ssh-bridge.exe"
   if test -x "$wsl2_ssh_bridge_bin";
     setsid nohup socat UNIX-LISTEN:"$GPG_AGENT_SOCK,fork" EXEC:"$wsl2_ssh_bridge_bin --gpg S.gpg-agent" >/dev/null 2>&1 &
@@ -135,7 +146,7 @@ and [here](https://github.com/microsoft/WSL/issues/7591)
 
 ## Credit
 
-1. The original branch I forked this repo from:
+1. The original project behind this fork is
 [BlackReloaded/wsl2-ssh-pageant](https://github.com/BlackReloaded/wsl2-ssh-pageant)
 2. Some of BlackReloaded's code is copied from
 [benpye/wsl-ssh-pageant](https://github.com/benpye/wsl-ssh-pageant).
